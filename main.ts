@@ -94,6 +94,14 @@ function clientId(): string {
   return `o${nextId++}`;
 }
 
+/** Why a held position should be sold now, or null to keep holding it. */
+function exitReason(c: Curve, slot: number): "take-profit" | "stop-loss" | "stale" | null {
+  if (priceAtLeast(c.vQ, c.vT, c.entryQ, c.entryT, TP_NUM, TP_DEN)) return "take-profit";
+  if (priceAtMost(c.vQ, c.vT, c.entryQ, c.entryT, SL_NUM, SL_DEN)) return "stop-loss";
+  if (slot - c.buySlot > MAX_HOLD_SLOTS) return "stale";
+  return null;
+}
+
 /** priceA >= priceB * num / den, with prices as (quote, token) reserve pairs. */
 function priceAtLeast(
   qA: bigint,
@@ -233,10 +241,7 @@ function onBatch(batch: any): OrderOut[] {
     if (selling.has(mint)) continue;
     const c = curves.get(mint);
     if (c === undefined || c.entryT === 0n) continue;
-    const tp = priceAtLeast(c.vQ, c.vT, c.entryQ, c.entryT, TP_NUM, TP_DEN);
-    const sl = priceAtMost(c.vQ, c.vT, c.entryQ, c.entryT, SL_NUM, SL_DEN);
-    const stale = slot - c.buySlot > MAX_HOLD_SLOTS;
-    if (!tp && !sl && !stale) continue;
+    if (exitReason(c, slot) === null) continue;
     if (orders.length >= maxOrdersPerBatch) break;
     const id = clientId();
     orders.push({
